@@ -10,6 +10,7 @@ import streamlit as st
 
 ROOT = Path(__file__).resolve().parents[2]
 CURATED = ROOT / "dataset" / "processed" / "spark_output"
+ML_OUTPUT = ROOT / "dataset" / "processed" / "ml_output"
 FINANCIALS = ROOT / "dataset" / "raw" / "company_master" / "india_quarterly_results_sample.csv"
 
 st.set_page_config(page_title="NSE | Market intelligence", page_icon="◈", layout="wide", initial_sidebar_state="expanded")
@@ -95,7 +96,12 @@ st.sidebar.markdown('<div class="eyebrow">NSE · DATA TERMINAL</div>', unsafe_al
 st.sidebar.markdown("## ◈ MarketLens")
 st.sidebar.caption("Historical market analytics · Spark local mode")
 st.sidebar.markdown("---")
-page = st.sidebar.radio("WORKSPACE", ["Market Overview", "Stock Explorer", "Market Trends", "Company Fundamentals", "Correlation & Risk", "Data Quality & Pipeline"], label_visibility="visible")
+page = st.sidebar.radio(
+    "WORKSPACE",
+    ["Market Overview", "Stock Explorer", "Market Trends", "Company Fundamentals",
+     "Correlation & Risk", "ML Insights", "Data Quality & Pipeline"],
+    label_visibility="visible"
+)
 st.sidebar.markdown("---")
 if stock.empty:
     st.warning("Curated data is not available. Run `python code/processing/nse_spark_analysis.py` first.")
@@ -108,6 +114,9 @@ if universe.empty:
     st.info("Select at least one trading series in the sidebar.")
     st.stop()
 
+# ─────────────────────────────────────────────────────────────────────────────
+# PAGE: Market Overview
+# ─────────────────────────────────────────────────────────────────────────────
 if page == "Market Overview":
     latest = pd.to_datetime(daily.date, errors="coerce").max() if not daily.empty else pd.NaT
     latest_label = latest.strftime("%d %b %Y") if pd.notna(latest) else "CURATED HISTORY"
@@ -135,6 +144,9 @@ if page == "Market Overview":
         chart(fig, 310)
     st.caption("Source: curated NSE daily history processed with Spark. Closing prices are unadjusted.")
 
+# ─────────────────────────────────────────────────────────────────────────────
+# PAGE: Stock Explorer
+# ─────────────────────────────────────────────────────────────────────────────
 elif page == "Stock Explorer":
     st.markdown('<div class="eyebrow">SINGLE SECURITY</div>', unsafe_allow_html=True)
     st.title("Stock Explorer")
@@ -160,6 +172,9 @@ elif page == "Stock Explorer":
     else:
         st.info("No price observations for this symbol in the selected window.")
 
+# ─────────────────────────────────────────────────────────────────────────────
+# PAGE: Market Trends
+# ─────────────────────────────────────────────────────────────────────────────
 elif page == "Market Trends":
     st.markdown('<div class="eyebrow">LIQUIDITY & PARTICIPATION</div>', unsafe_allow_html=True)
     st.title("Market Trends")
@@ -175,6 +190,9 @@ elif page == "Market Trends":
         section("Monthly records", "Latest periods first")
         st.dataframe(trend.sort_values("month_start", ascending=False), use_container_width=True, hide_index=True)
 
+# ─────────────────────────────────────────────────────────────────────────────
+# PAGE: Company Fundamentals
+# ─────────────────────────────────────────────────────────────────────────────
 elif page == "Company Fundamentals":
     st.markdown('<div class="eyebrow">QUARTERLY FILINGS</div>', unsafe_allow_html=True)
     st.title("Company Fundamentals")
@@ -187,7 +205,8 @@ elif page == "Company Fundamentals":
         part = fin[fin.company_name == company].copy()
         bases = sorted(part.basis.dropna().unique())
         basis = st.selectbox("Reporting basis", ["All available", *bases])
-        if basis != "All available": part = part[part.basis == basis]
+        if basis != "All available":
+            part = part[part.basis == basis]
         part["quarter_end"] = pd.to_datetime(part.quarter_end, errors="coerce")
         a, b = st.columns(2)
         a.metric("Reported quarters", f"{part.quarter_end.nunique():,}")
@@ -197,6 +216,9 @@ elif page == "Company Fundamentals":
         st.caption("Coverage is uneven. Company names are not joined to NSE symbols; financial rows retain their reporting basis.")
         st.dataframe(part.sort_values("quarter_end", ascending=False), use_container_width=True, hide_index=True)
 
+# ─────────────────────────────────────────────────────────────────────────────
+# PAGE: Correlation & Risk
+# ─────────────────────────────────────────────────────────────────────────────
 elif page == "Correlation & Risk":
     st.markdown('<div class="eyebrow">RETURNS & DISPERSION</div>', unsafe_allow_html=True)
     st.title("Correlation & Risk")
@@ -222,6 +244,213 @@ elif page == "Correlation & Risk":
         st.info("Choose at least two symbols to compare.")
     st.caption("Returns use unadjusted closes and may reflect corporate actions. Correlations require overlapping observations.")
 
+# ─────────────────────────────────────────────────────────────────────────────
+# PAGE: ML Insights
+# ─────────────────────────────────────────────────────────────────────────────
+elif page == "ML Insights":
+    st.markdown('<div class="eyebrow">MACHINE LEARNING · SPARK MLLIB + SCIKIT-LEARN</div>', unsafe_allow_html=True)
+    st.title("ML Insights")
+    st.caption("Stock clustering, anomaly detection, and return-direction prediction — all trained on the curated NSE dataset.")
+
+    ml_run = ML_OUTPUT / "ml_run_summary.json"
+    if not ml_run.exists():
+        st.warning("ML outputs not found. Run the ML pipeline first:")
+        st.code("PowerShell -ExecutionPolicy Bypass -File .\\run_project.ps1 ml", language="powershell")
+        st.stop()
+
+    with open(ml_run) as f:
+        ml_summary = json.load(f)
+
+    # KPIs
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Stocks clustered", f"{ml_summary.get('stocks_clustered', 0):,}")
+    k2.metric("Anomalies detected", f"{ml_summary.get('anomalies_detected', 0):,}")
+    k3.metric("Symbols predicted", f"{ml_summary.get('symbols_predicted', 0):,}")
+
+    tab1, tab2, tab3 = st.tabs(["🗂️ Stock Clustering", "⚠️ Anomaly Detection", "📈 Direction Prediction"])
+
+    # ── Tab 1: Clustering ────────────────────────────────────────────────────
+    with tab1:
+        clusters_path = ML_OUTPUT / "stock_clusters.parquet"
+        if clusters_path.exists():
+            cl = pd.read_parquet(clusters_path)
+            section("Risk / Return Clusters", "K-Means (k=5) on annualized volatility, period return, and log-volume · EQ series only")
+            st.caption(
+                "Each stock is placed in one of 5 clusters by its long-run volatility, cumulative return, and "
+                "liquidity. Stocks inside the same cluster share a similar risk/return profile."
+            )
+            col_map = {
+                "Low Volatility": "#087e62",
+                "Moderate-Low": "#68b89d",
+                "Moderate": "#d6a75d",
+                "Moderate-High": "#c47d3a",
+                "High Volatility": "#bd4949",
+            }
+            label_col = "cluster_label" if "cluster_label" in cl.columns else "cluster"
+            left, right = st.columns([3, 2])
+            with left:
+                fig = px.scatter(
+                    cl,
+                    x="annualized_volatility",
+                    y="period_price_return",
+                    color=label_col,
+                    hover_data=["symbol", "trading_days", "latest_close"],
+                    size="log_avg_volume",
+                    size_max=18,
+                    title="Annualized Volatility vs Period Return (bubble size = log avg volume)",
+                    color_discrete_map=col_map,
+                    labels={"annualized_volatility": "Ann. Volatility",
+                            "period_price_return": "Period Return",
+                            label_col: "Cluster"},
+                )
+                chart(fig, 480)
+            with right:
+                cl_stats = (cl.groupby(label_col)
+                              .agg(count=("symbol", "count"),
+                                   med_volatility=("annualized_volatility", "median"),
+                                   med_return=("period_price_return", "median"))
+                              .reset_index()
+                              .rename(columns={label_col: "Cluster",
+                                               "count": "Stocks",
+                                               "med_volatility": "Med. Ann. Vol.",
+                                               "med_return": "Med. Period Ret."}))
+                cl_stats["Med. Ann. Vol."] = cl_stats["Med. Ann. Vol."].map("{:.1%}".format)
+                cl_stats["Med. Period Ret."] = cl_stats["Med. Period Ret."].map("{:.1%}".format)
+                section("Cluster summary")
+                st.dataframe(cl_stats, use_container_width=True, hide_index=True)
+
+            section("Top stocks per cluster", "10 highest-volume stocks in each group")
+            sel_cluster = st.selectbox("Select cluster", sorted(cl[label_col].unique()))
+            sub = (cl[cl[label_col] == sel_cluster]
+                     .sort_values("average_volume", ascending=False)
+                     .head(10)[["symbol", "trading_days", "latest_close",
+                                "annualized_volatility", "period_price_return", "average_volume"]])
+            sub = sub.copy()
+            sub["annualized_volatility"] = sub["annualized_volatility"].map("{:.1%}".format)
+            sub["period_price_return"] = sub["period_price_return"].map("{:.1%}".format)
+            sub["average_volume"] = sub["average_volume"].map("{:,.0f}".format)
+            st.dataframe(sub.rename(columns={
+                "annualized_volatility": "Ann. Vol.",
+                "period_price_return": "Period Ret.",
+                "average_volume": "Avg Volume",
+                "latest_close": "Last Close (₹)",
+                "trading_days": "Trading Days"}),
+                use_container_width=True, hide_index=True)
+        else:
+            st.info("Clustering output not found. Run the ML pipeline.")
+
+    # ── Tab 2: Anomaly Detection ─────────────────────────────────────────────
+    with tab2:
+        anomaly_path = ML_OUTPUT / "anomalies.parquet"
+        anomaly_summary_path = ML_OUTPUT / "anomaly_summary.json"
+        if anomaly_path.exists():
+            an = pd.read_parquet(anomaly_path)
+            an["date"] = pd.to_datetime(an["date"])
+            section("Anomalous Return Events", "Z-score > 3σ or outside 1.5×IQR fence · EQ series")
+            st.caption(
+                "An observation is flagged when its daily return deviates more than 3 standard deviations "
+                "from the stock's historical mean, or falls outside the interquartile fence. "
+                "These are not buy/sell signals — they highlight statistically unusual price moves."
+            )
+            if anomaly_summary_path.exists():
+                an_meta = json.loads(anomaly_summary_path.read_text())
+                m1, m2, m3 = st.columns(3)
+                m1.metric("Total anomalies", f"{an_meta['total_anomalies']:,}")
+                m2.metric("Symbols flagged", f"{an_meta['unique_symbols_flagged']:,}")
+                m3.metric("Z-score threshold", f"{an_meta['z_threshold']}σ")
+
+            an["month"] = an["date"].dt.to_period("M").astype(str)
+            monthly_anoms = an.groupby("month").size().reset_index(name="anomaly_count")
+            chart(px.bar(monthly_anoms, x="month", y="anomaly_count",
+                         title="Anomaly events per month",
+                         color_discrete_sequence=["#c47d3a"]), 280)
+
+            left2, right2 = st.columns(2)
+            top_sym = (an.groupby("symbol").size()
+                         .reset_index(name="count")
+                         .sort_values("count", ascending=False)
+                         .head(20))
+            left2.plotly_chart(px.bar(top_sym, x="count", y="symbol", orientation="h",
+                                       title="Top 20 symbols by anomaly count",
+                                       color_discrete_sequence=["#087e62"]),
+                                use_container_width=True)
+            right2.plotly_chart(px.histogram(an[an["z_score"].abs() < 20], x="z_score",
+                                              title="Z-score distribution of flagged returns",
+                                              color_discrete_sequence=["#6489a6"], nbins=60),
+                                 use_container_width=True)
+
+            section("Recent anomalous observations", "Latest 200 events")
+            display_cols = [c for c in
+                            ["date", "symbol", "close", "daily_return_pct", "z_score",
+                             "is_anomaly_zscore", "is_anomaly_iqr"]
+                            if c in an.columns]
+            st.dataframe(an.sort_values("date", ascending=False).head(200)[display_cols],
+                         use_container_width=True, hide_index=True)
+        else:
+            st.info("Anomaly output not found. Run the ML pipeline.")
+
+    # ── Tab 3: Direction Prediction ──────────────────────────────────────────
+    with tab3:
+        pred_path = ML_OUTPUT / "ml_direction_predictions.csv"
+        if pred_path.exists():
+            pred = pd.read_csv(pred_path)
+            section("Next-Day Return Direction · Random Forest",
+                    "Trained on features: 5d/20d rolling return, 5d volatility, 20d volume z-score")
+            st.caption(
+                "For each of the top 20 most-liquid EQ stocks, a Random Forest classifier is trained on "
+                "all history up to the second-to-last year and evaluated on the most recent full year. "
+                "Accuracy above ~55% is typically better than a naive majority-class baseline in finance."
+            )
+            m_cols = st.columns(4)
+            m_cols[0].metric("Symbols evaluated", f"{len(pred)}")
+            m_cols[1].metric("Avg accuracy", f"{pred['accuracy'].mean():.1%}")
+            m_cols[2].metric("Avg AUC", f"{pred['auc'].mean():.3f}")
+            best_sym = pred.loc[pred["auc"].idxmax(), "symbol"] if len(pred) else "—"
+            m_cols[3].metric("Best AUC symbol", best_sym)
+
+            pred_sorted = pred.sort_values("accuracy", ascending=False)
+            left3, right3 = st.columns(2)
+            left3.plotly_chart(px.bar(pred_sorted, x="symbol", y="accuracy",
+                                       title="Per-symbol prediction accuracy",
+                                       color="accuracy",
+                                       color_continuous_scale=["#9fcbbb", "#087e62"],
+                                       labels={"accuracy": "Accuracy"}),
+                                use_container_width=True)
+            right3.plotly_chart(px.bar(pred_sorted, x="symbol", y="auc",
+                                        title="Per-symbol ROC-AUC",
+                                        color="auc",
+                                        color_continuous_scale=["#9fcbbb", "#087e62"],
+                                        labels={"auc": "AUC"}),
+                                 use_container_width=True)
+
+            fi_cols = [c for c in pred.columns if c.startswith("fi_")]
+            if fi_cols:
+                fi_means = pred[fi_cols].mean().reset_index()
+                fi_means.columns = ["feature", "importance"]
+                fi_means["feature"] = fi_means["feature"].str.replace("fi_", "", regex=False)
+                section("Average feature importances", "Across all evaluated symbols")
+                chart(px.bar(fi_means.sort_values("importance"), x="importance", y="feature",
+                             orientation="h", title="Mean feature importance (Random Forest)",
+                             color_discrete_sequence=["#087e62"]), 260)
+
+            section("Full evaluation table")
+            show_cols = [c for c in
+                         ["symbol", "train_samples", "test_year", "test_samples",
+                          "accuracy", "auc", "precision", "recall"]
+                         if c in pred.columns]
+            st.dataframe(pred[show_cols].sort_values("auc", ascending=False),
+                         use_container_width=True, hide_index=True)
+            st.caption(
+                "⚠️ These predictions are for educational and analytical purposes only. "
+                "The model uses historical patterns and does not account for market microstructure, "
+                "corporate events, or macro factors. Do not use as investment advice."
+            )
+        else:
+            st.info("Direction prediction output not found. Run the ML pipeline.")
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PAGE: Data Quality & Pipeline
+# ─────────────────────────────────────────────────────────────────────────────
 else:
     st.markdown('<div class="eyebrow">PIPELINE TRANSPARENCY</div>', unsafe_allow_html=True)
     st.title("Data Quality & Pipeline")

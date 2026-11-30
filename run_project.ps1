@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet("etl", "dashboard")]
+    [ValidateSet("etl", "dashboard", "ml")]
     [string]$Task
 )
 
@@ -30,5 +30,10 @@ $env:PYSPARK_DRIVER_PYTHON = $shortPython
 $env:HADOOP_HOME = Join-Path $shortProject ".hadoop-native\hadoop-3.5.0"
 $env:PATH = "$env:HADOOP_HOME\bin;$env:PATH"
 New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
+if ($Task -eq "ml") {
+    & $python code/ml/ml_pipeline.py
+    exit $LASTEXITCODE
+}
+
 & $python code/processing/nse_spark_analysis.py
 exit $LASTEXITCODE

@@ -37,7 +37,32 @@ The matching Hadoop 3.5.0 Windows native utilities are included under `.hadoop-n
 
 Spark's Hadoop local filesystem may require `winutils.exe`. If Spark fails during output creation with a `HADOOP_HOME` or `winutils.exe` error, configure `HADOOP_HOME` to a Hadoop utilities directory with a version compatible with the Hadoop client bundled with the installed Spark, and make sure `%HADOOP_HOME%\bin` is on `PATH`. The pipeline will otherwise report the actual Spark write error; it does not silently substitute a different output format.
 
-## Run dashboard
+## Run ML pipeline
+
+After the ETL has produced curated output, run the ML pipeline:
+
+```powershell
+PowerShell -ExecutionPolicy Bypass -File .\run_project.ps1 ml
+```
+
+Outputs are written to `dataset/processed/ml_output/`:
+
+- `stock_clusters.parquet`: KMeans clusters (k=5) of EQ stocks by volatility, return, and log-volume; includes `cluster_label`.
+- `cluster_centroids.csv`: Scaled centroid coordinates for each cluster.
+- `anomalies.parquet`: Daily observations flagged as anomalous (z-score > 3σ or outside 1.5×IQR fence).
+- `anomaly_summary.json`: High-level anomaly detection metadata.
+- `ml_direction_predictions.csv`: Per-symbol accuracy, AUC, precision, and recall for the Random Forest direction classifier.
+- `ml_run_summary.json`: Overall ML run statistics.
+
+### ML features
+
+| Feature | Method | Library |
+|---|---|---|
+| **Stock Clustering** | K-Means (k=5) on annualized volatility, period return, log average volume | Spark MLlib |
+| **Anomaly Detection** | Z-score (>3σ) + IQR fence per symbol using Spark Window functions | PySpark |
+| **Return Direction** | Random Forest (100 trees) trained on 5d/20d rolling returns, 5d volatility, 20d volume z-score | scikit-learn |
+
+
 
 After the ETL has produced curated output:
 
