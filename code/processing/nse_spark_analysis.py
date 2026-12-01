@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import sys
 import time
 from pathlib import Path
@@ -58,9 +59,14 @@ def main() -> None:
 
         key = ["date", "symbol", "series"]
         bad_key = F.col("date").isNull() | F.col("symbol").isNull() | (F.col("symbol") == "") | F.col("series").isNull()
-        invalid_series = ~F.col("series").isin("EQ", "BE", "BZ")
-        bad_price = (F.col("open") <= 0) | (F.col("high") <= 0) | (F.col("low") <= 0) | (F.col("close") <= 0)
-        bad_volume = F.col("volume") < 0
+        invalid_series = F.col("series").isNull() | ~F.col("series").isin("EQ", "BE", "BZ")
+        bad_price = (
+            F.col("open").isNull() | (F.col("open") <= 0) |
+            F.col("high").isNull() | (F.col("high") <= 0) |
+            F.col("low").isNull() | (F.col("low") <= 0) |
+            F.col("close").isNull() | (F.col("close") <= 0)
+        )
+        bad_volume = F.col("volume").isNull() | (F.col("volume") < 0)
         bad_ohlc = ((F.col("high") < F.col("low")) |
                     (F.col("high") < F.greatest("open", "close")) |
                     (F.col("low") > F.least("open", "close")))
@@ -118,6 +124,7 @@ def main() -> None:
             F.avg("daily_return").alias("mean_stock_return"))
 
         # Outputs are written in explicit overwrite mode and can be rebuilt from the immutable raw files.
+        write_started = time.perf_counter()
         for name, frame, partition in [
             ("prices_clean", prices, "year"), ("stock_summary", stock, None),
             ("yearly_summary", yearly, "year"), ("monthly_summary", monthly, None),
@@ -126,17 +133,35 @@ def main() -> None:
             if partition:
                 writer = writer.partitionBy(partition)
             writer.parquet((OUTPUT_DIR / name).as_posix())
+        parquet_write_seconds = round(time.perf_counter() - write_started, 2)
 
+        metrics_started = time.perf_counter()
         clean_count = prices.count()
-        qc.update({"clean_rows": clean_count,
-                   "zero_volume_rows": prices.filter(F.col("volume") == 0).count(),
-                   "distinct_symbols": prices.select("symbol").distinct().count(),
-                   "source_files": len(files), "spark_version": spark.version,
-                   "execution_mode": "local[*]", "elapsed_seconds": round(time.perf_counter() - started, 2),
-                   "methodology": "Daily returns use unadjusted close; annualized volatility uses sqrt(252). Duplicate date-symbol-series keys are excluded."})
-        (OUTPUT_DIR / "quality_report.json").write_text(json.dumps(qc, indent=2, default=str), encoding="utf-8")
+        zero_volume_count = prices.filter(F.col("volume") == 0).count()
+        symbol_count = prices.select("symbol").distinct().count()
+        metrics_seconds = round(time.perf_counter() - metrics_started, 2)
+        sql_started = time.perf_counter()
         prices.createOrReplaceTempView("nse_prices")
         spark.sql("SELECT year, series, count(*) AS rows, count(distinct symbol) AS symbols FROM nse_prices GROUP BY year, series ORDER BY year, series").write.mode("overwrite").option("header", True).csv((OUTPUT_DIR / "spark_sql_year_series").as_posix())
+        sql_seconds = round(time.perf_counter() - sql_started, 2)
+        output_files = list(OUTPUT_DIR.rglob("*.parquet"))
+        qc.update({"clean_rows": clean_count,
+                   "zero_volume_rows": zero_volume_count,
+                   "distinct_symbols": symbol_count,
+                   "source_files": len(files), "spark_version": spark.version,
+                   "execution_mode": "local[*]", "elapsed_seconds": round(time.perf_counter() - started, 2),
+                   "run_timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                   "input_bytes": sum(p.stat().st_size for p in files),
+                   "output_parquet_files": len(output_files),
+                   "output_parquet_bytes": sum(p.stat().st_size for p in output_files),
+                   "spark_price_partitions": prices.rdd.getNumPartitions(),
+                   "cpu_count": os.cpu_count(), "platform": platform.platform(),
+                   "python_version": platform.python_version(),
+                   "stage_seconds": {"parquet_writes": parquet_write_seconds,
+                                     "quality_counts": metrics_seconds,
+                                     "spark_sql_write": sql_seconds},
+                   "methodology": "Daily returns use unadjusted close; annualized volatility uses sqrt(252). Duplicate date-symbol-series keys are excluded."})
+        (OUTPUT_DIR / "quality_report.json").write_text(json.dumps(qc, indent=2, default=str), encoding="utf-8")
         print(json.dumps(qc, indent=2, default=str))
         print(f"Curated Spark outputs: {OUTPUT_DIR}")
     finally:

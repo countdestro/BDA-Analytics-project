@@ -2,10 +2,10 @@
 
 ## Project blueprint, technical documentation, dashboard specification, and implementation roadmap
 
-**Status:** In progress\
+**Status:** Core implementation complete; mapping review and full filter spot-check remain open\
 **Main dataset:** Indian NSE daily market data, 2010--2026\
 **Processing:** Apache Spark / PySpark\
-**Planned distributed storage:** Hadoop HDFS\
+**Hadoop learning environment:** Single-node HDFS and YARN in Ubuntu WSL2\
 **Purpose:** This document records the project goal, datasets,
 architecture, Spark and Hadoop learning plan, analytics, detailed
 dashboard requirements, current implementation status, known
@@ -1118,78 +1118,85 @@ necessarily exist yet.
 -   [x] Discover all 17 yearly Parquet files.
 -   [x] Read the complete NSE dataset.
 -   [x] Apply initial cleaning; 7,342,169 rows remain.
--   [ ] Decide whether to repair native Windows setup or move to WSL2.
--   [ ] Get reliable Parquet output writing working.
--   [ ] Make the pipeline repeatable.
+-   [x] Decide whether to repair native Windows setup or move to WSL2. The main Spark pipeline runs on Windows; Hadoop integration runs in WSL2.
+-   [x] Get reliable Parquet output writing working.
+-   [x] Make the pipeline repeatable.
 
 ## Phase 2 --- Complete Spark ETL
 
--   [ ] Validate schema and data types.
--   [ ] Parse dates correctly.
--   [ ] Check duplicates.
--   [ ] Add OHLC consistency checks.
--   [ ] Validate volume and turnover.
--   [ ] Produce a rejection and quality report.
--   [ ] Write cleaned partitioned Parquet.
--   [ ] Create stock, yearly, monthly, and daily summaries.
--   [ ] Add Spark SQL queries.
--   [ ] Inspect execution plans and record timings.
+-   [x] Validate schema and data types.
+-   [x] Parse dates correctly.
+-   [x] Check duplicates.
+-   [x] Add OHLC consistency checks.
+-   [x] Validate volume and turnover.
+-   [x] Produce a rejection and quality report.
+-   [x] Write cleaned partitioned Parquet.
+-   [x] Create stock, yearly, monthly, and daily summaries.
+-   [x] Add Spark SQL queries.
+-   [x] Inspect execution plans and record timings.
 
 ## Phase 3 --- Security reference and financial integration
 
--   [ ] Validate the official NSE equity master.
--   [ ] Investigate duplicate ISINs.
--   [ ] Compare the official list with the secondary master.
+-   [x] Validate the official NSE equity master.
+-   [x] Investigate duplicate ISINs; the current official snapshot has no duplicate non-empty ISIN groups.
+-   [x] Compare the official list with the secondary master.
 -   [ ] Preserve historical symbols where possible.
--   [ ] Standardise quarterly financial data.
--   [ ] Separate consolidated and standalone results.
+-   [x] Standardise quarterly financial data.
+-   [x] Separate consolidated and standalone results; unstated basis is retained as its own category.
 -   [ ] Build a reviewed company-to-symbol mapping.
--   [ ] Quantify mapping coverage and unmatched records.
+-   [x] Quantify exact-name candidate coverage and unmatched records: 515 candidates (45.3% of 1,136 financial companies), 621 unmatched names, and 0 ambiguous names. Candidates remain unreviewed.
 
 ## Phase 4 --- Analytics
 
--   [ ] Calculate daily returns.
--   [ ] Calculate cumulative price returns.
--   [ ] Calculate historical volatility.
--   [ ] Calculate volume and turnover summaries.
--   [ ] Build quarterly financial trend datasets.
--   [ ] Build correlation datasets.
--   [ ] Manually validate calculations on a small sample.
+-   [x] Calculate daily returns.
+-   [x] Calculate cumulative price returns.
+-   [x] Calculate historical volatility.
+-   [x] Calculate volume and turnover summaries.
+-   [x] Build quarterly financial trend datasets.
+-   [x] Build correlation datasets.
+-   [x] Manually validate calculations on a small sample.
 
 ## Phase 5 --- Dashboard
 
--   [ ] Choose dashboard framework.
--   [ ] Create navigation, layout, and filters.
--   [ ] Build Market Overview.
--   [ ] Build Stock Explorer.
--   [ ] Build Market Trends.
--   [ ] Build Company Fundamentals.
--   [ ] Build Correlation & Risk.
--   [ ] Build Data Quality & Pipeline.
+-   [x] Choose dashboard framework: self-contained HTML with Plotly.
+-   [x] Create navigation, layout, and filters.
+-   [x] Build Market Overview.
+-   [x] Build Stock Explorer.
+-   [x] Build Market Trends.
+-   [x] Build Company Fundamentals.
+-   [x] Build Correlation & Risk.
+-   [x] Build Data Quality & Pipeline.
 -   [ ] Test filters and missing-data states.
--   [ ] Ensure the dashboard reads curated outputs.
+-   [x] Ensure the dashboard reads curated outputs.
+
+The report-generation code and output are complete. Interactive browser
+spot-checking remains open.
 
 ## Phase 6 --- Hadoop and integration
 
--   [ ] Learn HDFS architecture and commands.
--   [ ] Set up a small Hadoop environment.
--   [ ] Upload sample data to HDFS.
--   [ ] Verify blocks and replication.
--   [ ] Read HDFS data with Spark.
--   [ ] Write Spark outputs to HDFS.
--   [ ] Learn YARN components and execution flow.
--   [ ] Run Spark through YARN if the environment supports it.
--   [ ] Document local versus HDFS execution.
+-   [x] Learn HDFS architecture and commands.
+-   [x] Set up a single-node Hadoop environment in Ubuntu WSL2.
+-   [x] Upload sample data to HDFS.
+-   [x] Verify blocks and replication.
+-   [x] Read HDFS data with Spark.
+-   [x] Write Spark outputs to HDFS.
+-   [x] Learn YARN components and execution flow.
+-   [x] Run Spark through the single-node YARN scheduler.
+-   [x] Document local versus HDFS execution.
+
+This is a pseudo-distributed, single-machine learning setup; a multi-machine
+cluster has not been configured.
 
 ## Phase 7 --- Final report and demonstration
 
--   [ ] Document sources and attribution.
--   [ ] Explain ETL and data-quality decisions.
--   [ ] Explain Spark transformations and architecture.
--   [ ] Explain Hadoop/HDFS integration.
--   [ ] Present dashboard pages and findings.
--   [ ] Include measured performance results.
--   [ ] State data limitations and future improvements.
+-   [x] Document sources and attribution.
+-   [x] Explain ETL and data-quality decisions.
+-   [x] Explain Spark transformations and architecture.
+-   [x] Explain Hadoop/HDFS integration.
+-   [x] Present dashboard pages and findings.
+-   [x] Include measured performance results.
+-   [x] State data limitations and future improvements.
+-   [x] Record reproducible commands for a demonstration; no live walkthrough recording is included.
 
 ------------------------------------------------------------------------
 
@@ -1198,9 +1205,9 @@ necessarily exist yet.
   -----------------------------------------------------------------------
   Issue                   Why it matters          Response
   ----------------------- ----------------------- -----------------------
-  Windows Hadoop          Output writes currently Prefer WSL2;
-  filesystem issue        fail                    alternatively repair
-                                                  Windows setup
+  Windows Hadoop          Native Windows Hadoop   Run the main Spark ETL
+  filesystem support      support is not used     on Windows and HDFS/YARN
+                                                  integration in WSL2
 
   Current NSE list is a   Does not represent all  Preserve historical
   snapshot                historical listings     symbols and investigate
@@ -1228,7 +1235,51 @@ necessarily exist yet.
 
 ------------------------------------------------------------------------
 
-# 14. Current handover / immediate next step
+# 14. Current implementation status and next steps (updated 1 December 2026)
+
+The project is runnable end to end. The main ETL processes all 17 yearly
+source files on Windows with Spark 4.3.0 in `local[*]`, writes curated
+Parquet tables and a quality report, inspects a partition-pruned Spark SQL
+plan, then generates the self-contained report. The report has six sections:
+Market Overview, Stock Explorer, Market Trends, Company Fundamentals,
+Correlation & Risk, and Data Quality & Pipeline.
+
+The latest ETL processed and retained 7,342,169 rows in 243.31 seconds.
+It wrote 238 Parquet files totaling 405,611,496 bytes. The cleaned price
+table uses 12 Spark partitions. The run report records stage timings,
+input and output sizes, runtime versions, and validation counts. The
+execution plan at
+`dataset/processed/spark_output/prices_execution_plan.txt` confirms the
+`year >= 2026` query applies a partition filter.
+
+A single-node Hadoop 3.5.0 environment in Ubuntu WSL2 uploaded a 2026 source
+file to HDFS, verified its block, read it with Spark, wrote a three-row
+series summary to HDFS, and read that summary back. The same Spark job
+completed through the single-node YARN scheduler. Measured job times were
+12.2 seconds in Spark local mode and 32.0 seconds through YARN; setup time
+is included, so these are not a controlled performance comparison. This
+is not a multi-machine cluster.
+
+Detailed results and reproduction steps are in
+`docs/final_project_report.md`; the generated report is
+`dataset/processed/dashboard_report.html`.
+
+Remaining review items:
+
+-   Review exact company-name mapping candidates before enabling any join
+    between quarterly financials and daily prices.
+-   Investigate historical symbols against a dated security master if
+    reliable historical identifiers become available.
+-   The Market Overview charts have been visually checked in a browser.
+    Interactive filters and missing-data states still need a browser pass.
+-   A live presentation can use the reproduction commands in the final
+    report; no recording is included.
+
+## Historical handover - 10 November 2026 (superseded)
+
+The following handover describes an earlier project state. Its statements
+about incomplete ETL output writing, Streamlit, and unfinished HDFS/YARN
+work have been superseded by the current status above.
 
 At the latest confirmed run:
 
